@@ -44,6 +44,10 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DecodeOptions {
     pub(crate) recursion_limit: u32,
+    #[cfg(feature = "stack-check")]
+    pub(crate) stack_reserve: usize,
+    #[cfg(feature = "stack-check")]
+    pub(crate) unmeasured_recursion_limit: u32,
 }
 
 impl DecodeOptions {
@@ -51,6 +55,10 @@ impl DecodeOptions {
     pub const fn new() -> DecodeOptions {
         DecodeOptions {
             recursion_limit: crate::RECURSION_LIMIT,
+            #[cfg(feature = "stack-check")]
+            stack_reserve: 0,
+            #[cfg(feature = "stack-check")]
+            unmeasured_recursion_limit: crate::RECURSION_LIMIT,
         }
     }
 
@@ -60,6 +68,31 @@ impl DecodeOptions {
     /// can overflow the stack of the thread on deeply nested input.
     pub const fn recursion_limit(mut self, limit: u32) -> DecodeOptions {
         self.recursion_limit = limit;
+        self
+    }
+
+    /// Checks the stack of the thread before each nested message, and stops
+    /// with a depth error when fewer than `bytes` are left. Zero, the default,
+    /// turns the check off.
+    ///
+    /// The recursion limit still applies. Keep one that bounds the stack use
+    /// in the worst case: on a stack that `stacker` does not know about, such
+    /// as a coroutine stack, the reading can be too high and the check passes.
+    ///
+    /// When `stacker` cannot measure the stack at the start of the decode call,
+    /// the decode skips the check and uses the smaller of the recursion limit
+    /// and the [unmeasured recursion limit](Self::unmeasured_recursion_limit).
+    #[cfg(feature = "stack-check")]
+    pub const fn stack_reserve(mut self, bytes: usize) -> DecodeOptions {
+        self.stack_reserve = bytes;
+        self
+    }
+
+    /// Sets the recursion limit for a decode call with a stack check, when
+    /// the stack cannot be measured. The default is 100.
+    #[cfg(feature = "stack-check")]
+    pub const fn unmeasured_recursion_limit(mut self, limit: u32) -> DecodeOptions {
+        self.unmeasured_recursion_limit = limit;
         self
     }
 }

@@ -43,6 +43,11 @@ pub struct DecodeContext {
     /// Prost crate with the `no-recursion-limit` feature.
     #[cfg(not(feature = "no-recursion-limit"))]
     recurse_count: u32,
+
+    /// The decode stops when less stack than this is left. Zero means that
+    /// the decode does not check the stack.
+    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    stack_reserve: usize,
 }
 
 #[cfg(not(feature = "no-recursion-limit"))]
@@ -51,6 +56,8 @@ impl Default for DecodeContext {
     fn default() -> DecodeContext {
         DecodeContext {
             recurse_count: crate::RECURSION_LIMIT,
+            #[cfg(feature = "stack-check")]
+            stack_reserve: 0,
         }
     }
 }
@@ -59,8 +66,20 @@ impl DecodeContext {
     /// Returns the context at the start of a decode call with these options.
     #[cfg(not(feature = "no-recursion-limit"))]
     pub(crate) fn from_options(options: DecodeOptions) -> DecodeContext {
+        #[cfg(feature = "stack-check")]
+        if options.stack_reserve != 0 && remaining_stack() == 0 {
+            // Without a reading, only the count can bound the stack use.
+            return DecodeContext {
+                recurse_count: options
+                    .recursion_limit
+                    .min(options.unmeasured_recursion_limit),
+                stack_reserve: 0,
+            };
+        }
         DecodeContext {
             recurse_count: options.recursion_limit,
+            #[cfg(feature = "stack-check")]
+            stack_reserve: options.stack_reserve,
         }
     }
 
@@ -79,6 +98,8 @@ impl DecodeContext {
     pub(crate) fn enter_recursion(&self) -> DecodeContext {
         DecodeContext {
             recurse_count: self.recurse_count - 1,
+            #[cfg(feature = "stack-check")]
+            stack_reserve: self.stack_reserve,
         }
     }
 
@@ -97,10 +118,14 @@ impl DecodeContext {
     #[inline]
     pub(crate) fn limit_reached(&self) -> Result<(), DecodeError> {
         if self.recurse_count == 0 {
-            Err(DecodeError::depth_limit("recursion limit reached"))
-        } else {
-            Ok(())
+            return Err(DecodeError::depth_limit("recursion limit reached"));
         }
+        // A reading of zero after a good one at the start also stops here.
+        #[cfg(feature = "stack-check")]
+        if self.stack_reserve != 0 && remaining_stack() < self.stack_reserve {
+            return Err(DecodeError::depth_limit("stack depth limit exceeded"));
+        }
+        Ok(())
     }
 
     #[cfg(feature = "no-recursion-limit")]
@@ -109,6 +134,17 @@ impl DecodeContext {
     pub(crate) fn limit_reached(&self) -> Result<(), DecodeError> {
         Ok(())
     }
+}
+
+/// Returns the stack left on this thread, or zero when it cannot be measured.
+#[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+#[inline]
+fn remaining_stack() -> usize {
+    #[cfg(test)]
+    if let Some(left) = test::REMAINING_STACK.with(|left| left.get()) {
+        return left;
+    }
+    stacker::remaining_stack().unwrap_or(0)
 }
 
 pub const MIN_TAG: u32 = 1;
@@ -1335,6 +1371,72 @@ mod test {
             error.to_string(),
             "failed to decode Protobuf message: recursion limit reached"
         );
+    }
+
+    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    std::thread_local! {
+        /// Replaces the reading of the stack in the tests of the stack check.
+        pub(super) static REMAINING_STACK: core::cell::Cell<Option<usize>> =
+            const { core::cell::Cell::new(None) };
+    }
+
+    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    fn with_remaining_stack<T>(left: Option<usize>, f: impl FnOnce() -> T) -> T {
+        let before = REMAINING_STACK.with(|cell| cell.replace(left));
+        let result = f();
+        REMAINING_STACK.with(|cell| cell.set(before));
+        result
+    }
+
+    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    #[test]
+    fn stack_check_stops_at_the_reserve() {
+        let options = DecodeOptions::new()
+            .recursion_limit(u32::MAX)
+            .stack_reserve(64 * 1024);
+        let ctx = with_remaining_stack(Some(1024 * 1024), || {
+            let ctx = DecodeContext::from_options(options);
+            ctx.limit_reached().unwrap();
+            ctx.enter_recursion()
+        });
+        with_remaining_stack(Some(64 * 1024), || ctx.limit_reached().unwrap());
+        let error = with_remaining_stack(Some(64 * 1024 - 1), || ctx.limit_reached().unwrap_err());
+        assert!(error.is_depth_limit());
+        assert_eq!(
+            error.to_string(),
+            "failed to decode Protobuf message: stack depth limit exceeded"
+        );
+        // A reading that fails after a good one stops the decode too.
+        let error = with_remaining_stack(Some(0), || ctx.limit_reached().unwrap_err());
+        assert!(error.is_depth_limit());
+    }
+
+    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    #[test]
+    fn unmeasured_stack_uses_the_unmeasured_limit() {
+        let options = DecodeOptions::new()
+            .recursion_limit(10_000)
+            .stack_reserve(64 * 1024);
+        for (options, limit) in [
+            (options, 100),
+            (options.unmeasured_recursion_limit(5), 5),
+            (options.recursion_limit(3).unmeasured_recursion_limit(50), 3),
+        ] {
+            let mut ctx = with_remaining_stack(Some(0), || DecodeContext::from_options(options));
+            // The check is off, so a later reading does not matter.
+            with_remaining_stack(Some(1), || {
+                for _ in 0..limit {
+                    ctx.limit_reached().unwrap();
+                    ctx = ctx.enter_recursion();
+                }
+                let error = ctx.limit_reached().unwrap_err();
+                assert!(error.is_depth_limit());
+                assert_eq!(
+                    error.to_string(),
+                    "failed to decode Protobuf message: recursion limit reached"
+                );
+            });
+        }
     }
 
     #[cfg(not(feature = "no-recursion-limit"))]
