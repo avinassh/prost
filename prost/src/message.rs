@@ -11,6 +11,7 @@ use crate::encoding::varint::{encode_varint, encoded_len_varint};
 use crate::encoding::wire_type::WireType;
 use crate::encoding::{decode_key, message, DecodeContext};
 use crate::DecodeError;
+use crate::DecodeOptions;
 use crate::EncodeError;
 
 /// A Protocol Buffers message.
@@ -112,6 +113,20 @@ pub trait Message: Debug + Send + Sync {
         Self::merge(&mut message, &mut buf).map(|_| message)
     }
 
+    /// Decodes an instance of the message from a buffer, with the limits in
+    /// `options` instead of the default ones.
+    ///
+    /// The entire buffer will be consumed.
+    fn decode_with_options(mut buf: impl Buf, options: DecodeOptions) -> Result<Self, DecodeError>
+    where
+        Self: Default,
+    {
+        let mut message = Self::default();
+        message
+            .merge_with_options(&mut buf, options)
+            .map(|_| message)
+    }
+
     /// Decodes a length-delimited instance of the message from the buffer.
     fn decode_length_delimited(buf: impl Buf) -> Result<Self, DecodeError>
     where
@@ -130,6 +145,26 @@ pub trait Message: Debug + Send + Sync {
         Self: Sized,
     {
         let ctx = DecodeContext::default();
+        while buf.has_remaining() {
+            let (tag, wire_type) = decode_key(&mut buf)?;
+            self.merge_field(tag, wire_type, &mut buf, ctx.clone())?;
+        }
+        Ok(())
+    }
+
+    /// Decodes an instance of the message from a buffer, and merges it into
+    /// `self`, with the limits in `options` instead of the default ones.
+    ///
+    /// The entire buffer will be consumed.
+    fn merge_with_options(
+        &mut self,
+        mut buf: impl Buf,
+        options: DecodeOptions,
+    ) -> Result<(), DecodeError>
+    where
+        Self: Sized,
+    {
+        let ctx = DecodeContext::from_options(options);
         while buf.has_remaining() {
             let (tag, wire_type) = decode_key(&mut buf)?;
             self.merge_field(tag, wire_type, &mut buf, ctx.clone())?;

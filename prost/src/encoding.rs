@@ -14,6 +14,7 @@ use core::str;
 use ::bytes::{Buf, BufMut, Bytes};
 
 use crate::DecodeError;
+use crate::DecodeOptions;
 use crate::Message;
 
 pub mod varint;
@@ -37,9 +38,9 @@ pub struct DecodeContext {
     /// How many times we can recurse in the current decode stack before we hit
     /// the recursion limit.
     ///
-    /// The recursion limit is defined by `RECURSION_LIMIT` and cannot be
-    /// customized. The recursion limit can be ignored by building the Prost
-    /// crate with the `no-recursion-limit` feature.
+    /// The recursion limit is 100 unless the decode call passes
+    /// `DecodeOptions`. The recursion limit can be ignored by building the
+    /// Prost crate with the `no-recursion-limit` feature.
     #[cfg(not(feature = "no-recursion-limit"))]
     recurse_count: u32,
 }
@@ -55,6 +56,19 @@ impl Default for DecodeContext {
 }
 
 impl DecodeContext {
+    /// Returns the context at the start of a decode call with these options.
+    #[cfg(not(feature = "no-recursion-limit"))]
+    pub(crate) fn from_options(options: DecodeOptions) -> DecodeContext {
+        DecodeContext {
+            recurse_count: options.recursion_limit,
+        }
+    }
+
+    #[cfg(feature = "no-recursion-limit")]
+    pub(crate) fn from_options(_options: DecodeOptions) -> DecodeContext {
+        DecodeContext {}
+    }
+
     /// Call this function before recursively decoding.
     ///
     /// There is no `exit` function since this function creates a new `DecodeContext`
@@ -83,7 +97,7 @@ impl DecodeContext {
     #[inline]
     pub(crate) fn limit_reached(&self) -> Result<(), DecodeError> {
         if self.recurse_count == 0 {
-            Err(DecodeError::new("recursion limit reached"))
+            Err(DecodeError::depth_limit("recursion limit reached"))
         } else {
             Ok(())
         }
@@ -1315,10 +1329,23 @@ mod test {
             ctx.limit_reached().unwrap();
             ctx = ctx.enter_recursion();
         }
+        let error = ctx.limit_reached().unwrap_err();
+        assert!(error.is_depth_limit());
         assert_eq!(
-            ctx.limit_reached(),
-            Err(DecodeError::new("recursion limit reached"))
+            error.to_string(),
+            "failed to decode Protobuf message: recursion limit reached"
         );
+    }
+
+    #[cfg(not(feature = "no-recursion-limit"))]
+    #[test]
+    fn recursion_limit_option() {
+        let mut ctx = DecodeContext::from_options(DecodeOptions::new().recursion_limit(3));
+        for _ in 0..3 {
+            ctx.limit_reached().unwrap();
+            ctx = ctx.enter_recursion();
+        }
+        assert!(ctx.limit_reached().unwrap_err().is_depth_limit());
     }
 
     #[test]

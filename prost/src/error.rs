@@ -26,6 +26,8 @@ struct Inner {
     /// message type and field where decoding failed. The stack contains an
     /// entry per level of nesting.
     stack: Vec<(&'static str, &'static str)>,
+    /// Whether decoding stopped because the input nests too deeply.
+    depth_limit: bool,
 }
 
 impl DecodeError {
@@ -39,8 +41,26 @@ impl DecodeError {
             inner: Box::new(Inner {
                 description: description.into(),
                 stack: Vec::new(),
+                depth_limit: false,
             }),
         }
+    }
+
+    /// Creates a new `DecodeError` for input that nests too deeply.
+    #[cfg(not(feature = "no-recursion-limit"))]
+    #[cold]
+    pub(crate) fn depth_limit(description: &'static str) -> DecodeError {
+        let mut error = DecodeError::new(description);
+        error.inner.depth_limit = true;
+        error
+    }
+
+    /// Returns true if decoding stopped because the input nests messages more
+    /// deeply than the decode call allows.
+    ///
+    /// Malformed input gives other errors, for which this returns false.
+    pub fn is_depth_limit(&self) -> bool {
+        self.inner.depth_limit
     }
 
     /// Pushes a (message, field) name location pair on to the location stack.
