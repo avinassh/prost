@@ -17,6 +17,8 @@ The changes are on the `turso-main` branch, after the `v0.13.5` release commit:
   `DecodeOptions::stack_reserve` checks the remaining stack before each nested
   message. The `no-recursion-limit` feature turns off only the count, not
   this check.
+- `.github/workflows/ci.yml`: CI runs on `turso-main` too, and tests the
+  `stack-check` feature with and without `no-recursion-limit`.
 - `prost/src/error.rs`: `DecodeError::is_depth_limit` tells a depth error from
   other decode errors.
 

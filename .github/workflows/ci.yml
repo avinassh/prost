@@ -2,10 +2,10 @@ name: CI
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "master", "turso-main" ]
   pull_request:
   merge_group:
-    branches: [ "master" ]
+    branches: [ "master", "turso-main" ]
 
 permissions:
   contents: read
@@ -153,6 +153,8 @@ jobs:
         run: cargo test -p prost -p prost-build -p prost-derive -p prost-types --no-default-features
       - name: test stack-check
         run: cargo test -p prost --features stack-check
+      - name: test stack-check without the recursion limit
+        run: cargo test -p prost --features stack-check,no-recursion-limit
 
   msrv:
     runs-on: ubuntu-latest
