@@ -79,3 +79,25 @@ fn malformed_input_is_not_a_depth_error() {
     let error = Tree::decode(&[0x0a, 0x05][..]).unwrap_err();
     assert!(!error.is_depth_limit());
 }
+
+#[test]
+fn length_delimited_decode_honors_options() {
+    let bytes = nested(150);
+    let mut buf = Vec::new();
+    prost::encode_length_delimiter(bytes.len(), &mut buf).unwrap();
+    buf.extend_from_slice(&bytes);
+    assert!(Tree::decode_length_delimited(&buf[..])
+        .unwrap_err()
+        .is_depth_limit());
+    // The outer message counts as a level too, as in `decode_length_delimited`.
+    let options = DecodeOptions::new().recursion_limit(151);
+    let tree = Tree::decode_length_delimited_with_options(&buf[..], options).unwrap();
+    assert_eq!(tree.encode_to_vec(), bytes);
+
+    let mut merged = Tree::default();
+    let options = DecodeOptions::new().recursion_limit(150);
+    assert!(merged
+        .merge_length_delimited_with_options(&buf[..], options)
+        .unwrap_err()
+        .is_depth_limit());
+}

@@ -11,8 +11,8 @@ The changes are on the `turso-main` branch, after the `v0.13.5` release commit:
   function for each variant. A large oneof then needs less stack for each
   nested message, also in debug builds.
 - `prost/src/decode_options.rs`, `prost/src/message.rs`: `DecodeOptions`,
-  `Message::decode_with_options` and `Message::merge_with_options` set the
-  recursion limit of one decode call.
+  `Message::decode_with_options`, `Message::merge_with_options` and their
+  length-delimited forms set the recursion limit of one decode call.
 - `prost/src/encoding.rs`, `prost/Cargo.toml`: with the `stack-check` feature,
   `DecodeOptions::stack_reserve` checks the remaining stack before each nested
   message. The `no-recursion-limit` feature turns off only the count, not

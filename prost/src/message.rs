@@ -172,7 +172,7 @@ pub trait Message: Debug + Send + Sync {
         Ok(())
     }
 
-    /// Decodes a length-delimited instance of the message from buffer, and
+    /// Decodes a length-delimited instance of the message from the buffer, and
     /// merges it into `self`.
     fn merge_length_delimited(&mut self, mut buf: impl Buf) -> Result<(), DecodeError>
     where
@@ -183,6 +183,39 @@ pub trait Message: Debug + Send + Sync {
             self,
             &mut buf,
             DecodeContext::default(),
+        )
+    }
+
+    /// Decodes a length-delimited instance of the message from the buffer,
+    /// with the limits in `options` instead of the default ones.
+    fn decode_length_delimited_with_options(
+        buf: impl Buf,
+        options: DecodeOptions,
+    ) -> Result<Self, DecodeError>
+    where
+        Self: Default,
+    {
+        let mut message = Self::default();
+        message.merge_length_delimited_with_options(buf, options)?;
+        Ok(message)
+    }
+
+    /// Decodes a length-delimited instance of the message from the buffer, and
+    /// merges it into `self`, with the limits in `options` instead of the
+    /// default ones.
+    fn merge_length_delimited_with_options(
+        &mut self,
+        mut buf: impl Buf,
+        options: DecodeOptions,
+    ) -> Result<(), DecodeError>
+    where
+        Self: Sized,
+    {
+        message::merge(
+            WireType::LengthDelimited,
+            self,
+            &mut buf,
+            DecodeContext::from_options(options),
         )
     }
 
