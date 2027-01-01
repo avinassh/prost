@@ -15,7 +15,8 @@ The changes are on the `turso-main` branch, after the `v0.13.5` release commit:
   recursion limit of one decode call.
 - `prost/src/encoding.rs`, `prost/Cargo.toml`: with the `stack-check` feature,
   `DecodeOptions::stack_reserve` checks the remaining stack before each nested
-  message.
+  message. The `no-recursion-limit` feature turns off only the count, not
+  this check.
 - `prost/src/error.rs`: `DecodeError::is_depth_limit` tells a depth error from
   other decode errors.
 

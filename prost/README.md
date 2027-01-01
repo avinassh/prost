@@ -467,7 +467,7 @@ configured with the required dependencies to compile the whole project.
 - `std`: Enable integration with standard library. Disable this feature for `no_std` support. This feature is enabled by default.
 - `derive`: Enable integration with `prost-derive`. Disable this feature to reduce compile times. This feature is enabled by default.
 - `prost-derive`: Deprecated. Alias for `derive` feature.
-- `no-recursion-limit`: Disable the recursion limit. The recursion limit is 100 unless a decode call passes `DecodeOptions` with another limit.
+- `no-recursion-limit`: Disable the recursion limit. The recursion limit is 100 unless a decode call passes `DecodeOptions` with another limit. The stack check of `DecodeOptions::stack_reserve` still applies.
 - `stack-check`: Let `DecodeOptions::stack_reserve` check the remaining stack before each nested message, with the `stacker` crate. This feature requires `std` and is disabled by default.
 
 ## FAQ

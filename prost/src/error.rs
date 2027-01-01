@@ -47,7 +47,7 @@ impl DecodeError {
     }
 
     /// Creates a new `DecodeError` for input that nests too deeply.
-    #[cfg(not(feature = "no-recursion-limit"))]
+    #[cfg(any(not(feature = "no-recursion-limit"), feature = "stack-check"))]
     #[cold]
     pub(crate) fn depth_limit(description: &'static str) -> DecodeError {
         let mut error = DecodeError::new(description);

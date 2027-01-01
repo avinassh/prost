@@ -45,8 +45,9 @@ pub struct DecodeContext {
     recurse_count: u32,
 
     /// The decode stops when less stack than this is left. Zero means that
-    /// the decode does not check the stack.
-    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    /// the decode does not check the stack. The `no-recursion-limit` feature
+    /// turns off only the count, not this check.
+    #[cfg(feature = "stack-check")]
     stack_reserve: usize,
 }
 
@@ -83,9 +84,21 @@ impl DecodeContext {
         }
     }
 
+    /// Returns the context at the start of a decode call with these options.
+    /// Only the stack check applies: without a reading of the stack, nothing
+    /// bounds the decode.
     #[cfg(feature = "no-recursion-limit")]
-    pub(crate) fn from_options(_options: DecodeOptions) -> DecodeContext {
-        DecodeContext {}
+    pub(crate) fn from_options(options: DecodeOptions) -> DecodeContext {
+        #[cfg(not(feature = "stack-check"))]
+        let _ = options;
+        DecodeContext {
+            #[cfg(feature = "stack-check")]
+            stack_reserve: if remaining_stack() == 0 {
+                0
+            } else {
+                options.stack_reserve
+            },
+        }
     }
 
     /// Call this function before recursively decoding.
@@ -106,7 +119,7 @@ impl DecodeContext {
     #[cfg(feature = "no-recursion-limit")]
     #[inline]
     pub(crate) fn enter_recursion(&self) -> DecodeContext {
-        DecodeContext {}
+        self.clone()
     }
 
     /// Checks whether the recursion limit has been reached in the stack of
@@ -132,12 +145,16 @@ impl DecodeContext {
     #[inline]
     #[allow(clippy::unnecessary_wraps)] // needed in other features
     pub(crate) fn limit_reached(&self) -> Result<(), DecodeError> {
+        #[cfg(feature = "stack-check")]
+        if self.stack_reserve != 0 && remaining_stack() < self.stack_reserve {
+            return Err(DecodeError::depth_limit("stack depth limit exceeded"));
+        }
         Ok(())
     }
 }
 
 /// Returns the stack left on this thread, or zero when it cannot be measured.
-#[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+#[cfg(feature = "stack-check")]
 #[inline]
 fn remaining_stack() -> usize {
     #[cfg(test)]
@@ -1373,14 +1390,14 @@ mod test {
         );
     }
 
-    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    #[cfg(feature = "stack-check")]
     std::thread_local! {
         /// Replaces the reading of the stack in the tests of the stack check.
         pub(super) static REMAINING_STACK: core::cell::Cell<Option<usize>> =
             const { core::cell::Cell::new(None) };
     }
 
-    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    #[cfg(feature = "stack-check")]
     fn with_remaining_stack<T>(left: Option<usize>, f: impl FnOnce() -> T) -> T {
         let before = REMAINING_STACK.with(|cell| cell.replace(left));
         let result = f();
@@ -1388,7 +1405,7 @@ mod test {
         result
     }
 
-    #[cfg(all(feature = "stack-check", not(feature = "no-recursion-limit")))]
+    #[cfg(feature = "stack-check")]
     #[test]
     fn stack_check_stops_at_the_reserve() {
         let options = DecodeOptions::new()

@@ -1,8 +1,6 @@
-#![cfg(all(
-    feature = "stack-check",
-    feature = "derive",
-    not(feature = "no-recursion-limit")
-))]
+// These tests also run with the `no-recursion-limit` feature, which must not
+// turn off the stack check.
+#![cfg(all(feature = "stack-check", feature = "derive"))]
 
 use prost::{DecodeOptions, Message};
 

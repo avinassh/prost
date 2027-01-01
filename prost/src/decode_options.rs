@@ -6,8 +6,9 @@
 /// [`Message::merge_with_options`]. The default options decode exactly as
 /// [`Message::decode`] does: at most 100 nested messages.
 ///
-/// With the `no-recursion-limit` feature, the limits in these options are
-/// ignored.
+/// With the `no-recursion-limit` feature, the recursion limits in these
+/// options are ignored, but the stack check of
+/// [`stack_reserve`](Self::stack_reserve) still applies.
 ///
 /// [`Message::decode`]: crate::Message::decode
 /// [`Message::decode_with_options`]: crate::Message::decode_with_options
@@ -82,6 +83,9 @@ impl DecodeOptions {
     /// When `stacker` cannot measure the stack at the start of the decode call,
     /// the decode skips the check and uses the smaller of the recursion limit
     /// and the [unmeasured recursion limit](Self::unmeasured_recursion_limit).
+    ///
+    /// With the `no-recursion-limit` feature, this check is the only limit,
+    /// and a decode on a stack that cannot be measured has no limit.
     #[cfg(feature = "stack-check")]
     pub const fn stack_reserve(mut self, bytes: usize) -> DecodeOptions {
         self.stack_reserve = bytes;
